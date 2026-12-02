@@ -13,6 +13,8 @@
 # Despliegue: SPRING_PROFILES_ACTIVE=prod,secure con AZURE_TENANT_ID y
 # AZURE_API_AUDIENCE (ver ec2/deploy.sh).
 
+x-kafka-bootstrap: &kafka-bootstrap kafka1:29092,kafka2:29092,kafka3:29092
+
 x-spring-env: &spring-env
   SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
   AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
@@ -35,11 +37,12 @@ services:
     environment:
       <<: [*spring-env, *db-env]
       DB_NAME: shipments
-      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_HOST: rabbit1
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-rutaexpress}
       RABBITMQ_PASS: ${RABBITMQ_PASS:-rutaexpress}
-      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_BOOTSTRAP: *kafka-bootstrap
+      CATALOG_URL: http://catalog:8082
     ports:
       - "8081:8081"
     networks:
@@ -47,10 +50,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
+      rabbit-init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
 
   catalog:
     build:
@@ -76,7 +79,7 @@ services:
     environment:
       <<: [*spring-env, *db-env]
       DB_NAME: notify
-      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_HOST: rabbit1
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-rutaexpress}
       RABBITMQ_PASS: ${RABBITMQ_PASS:-rutaexpress}
@@ -87,22 +90,22 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
+      rabbit-init:
+        condition: service_completed_successfully
 
   report:
     build:
       context: ../ms-rutaexpress-report
     environment:
       <<: *spring-env
-      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_BOOTSTRAP: *kafka-bootstrap
     ports:
       - "8084:8084"
     networks:
       - rutaexpress-net
     depends_on:
-      kafka:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
   audit:
     build:
@@ -110,7 +113,7 @@ services:
     environment:
       <<: [*spring-env, *db-env]
       DB_NAME: audit
-      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_BOOTSTRAP: *kafka-bootstrap
     ports:
       - "8085:8085"
     networks:
@@ -118,8 +121,38 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  kafka-admin:
+    build:
+      context: ../ms-rutaexpress-kafka-admin
+    environment:
+      <<: *spring-env
+      KAFKA_BOOTSTRAP: *kafka-bootstrap
+    ports:
+      - "8086:8086"
+    networks:
+      - rutaexpress-net
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  rabbit-admin:
+    build:
+      context: ../ms-rutaexpress-rabbit-admin
+    environment:
+      <<: *spring-env
+      RABBITMQ_HOST: rabbit1
+      RABBITMQ_USER: ${RABBITMQ_USER:-rutaexpress}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-rutaexpress}
+    ports:
+      - "8087:8087"
+    networks:
+      - rutaexpress-net
+    depends_on:
+      rabbit-init:
+        condition: service_completed_successfully
 
   bff:
     build:
@@ -134,6 +167,8 @@ services:
       NOTIFY_URL: http://notify:8083
       REPORT_URL: http://report:8084
       AUDIT_URL: http://audit:8085
+      RABBIT_ADMIN_URL: http://rabbit-admin:8087
+      KAFKA_ADMIN_URL: http://kafka-admin:8086
       AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
       AZURE_API_AUDIENCE: ${AZURE_API_AUDIENCE:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}

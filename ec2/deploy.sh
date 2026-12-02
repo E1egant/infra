@@ -11,7 +11,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."  # -> infra/
 BASE_DIR="$(pwd)/.."
 
 for r in ms-rutaexpress-shipments ms-rutaexpress-catalog ms-rutaexpress-notify \
-         ms-rutaexpress-report ms-rutaexpress-audit ms-rutaexpress-bff frontend-rutaexpress; do
+         ms-rutaexpress-report ms-rutaexpress-audit ms-rutaexpress-bff frontend-rutaexpress \
+         ms-rutaexpress-kafka-admin ms-rutaexpress-rabbit-admin; do
   [[ -d "$BASE_DIR/$r" ]] || { echo "falta $BASE_DIR/$r: clónalo al lado de infra/"; exit 1; }
 done
 
